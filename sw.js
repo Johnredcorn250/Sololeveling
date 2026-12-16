@@ -1,8 +1,8 @@
 /* Offline cache. Change CACHE every release so phones pick up the update. */
-const CACHE = 'sololeveling-3.0.0';
+const CACHE = 'sololeveling-3.1.0';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './data.js', './data-legacy.js',
-  './vendor/chart.umd.min.js', './manifest.webmanifest',
+  './vendor/chart.umd.min.js', './vendor/body-model.js', './manifest.webmanifest',
   './icon.svg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'
 ];
 

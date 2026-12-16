@@ -3,7 +3,7 @@
 Personal gym progress and health tracker. Installable on your phone, works offline, and keeps all data on the device. No account, no server.
 
 ## What it does
-- **Today**: daily health check-in, raid timer, per-set logging (weight × reps), an effort tap (Easy / Good / Hard) and a Quest card with the next-session target for each exercise.
+- **Today**: hologram muscle map (this raid, last 7 days, recovery), daily health check-in, raid timer, per-set logging (weight × reps), an effort tap (Easy / Good / Hard) and a Quest card with the next-session target for each exercise.
 - **Health**: check-ins for any date, 7-day averages, trend charts, a monthly self-check card with a blood pressure log, and the annual physical reminder.
 - **Goals**: progressive overload Quests for every exercise trained in the last 6 weeks, an 8-week projection, your own goals with deadlines, and the read-only 2026 Windmill Dunk Study archive.
 - **Progress**: strength-based Hunter rank, consistency Level, main-lift table, weekly comparison, lift charts, full history with edit and delete, past-session logging, backup export and import.
@@ -18,6 +18,7 @@ Personal gym progress and health tracker. Installable on your phone, works offli
 | `data.js` | Exercise library, strength standards, rank rules, check-in fields |
 | `data-legacy.js` | Stretch library and body map carried over from GYMLOG v2 |
 | `vendor/chart.umd.min.js` | Chart.js 4.4.7, stored locally so charts work offline |
+| `vendor/body-model.js` | Anatomical body model for the hologram muscle map |
 | `sw.js` | Offline cache |
 | `manifest.webmanifest`, `icon*.png`, `icon.svg`, `apple-touch-icon.png` | Install and home-screen icon |
 
@@ -46,7 +47,12 @@ Level is separate and rewards consistency: training day 10 XP, check-in 2 XP, we
 - Add or change exercises, rep ranges and rank lifts: `data.js` → `EXERCISES`.
 - Change rank difficulty: `data.js` → `RANKS` (minimum days), `CONFIRM_SESSIONS`, `CONFIRM_GAP_DAYS`, `RANK_LIFTS` (standards).
 - Change the smallest weight jump: `data.js` → `WEIGHT_STEP`.
+- Which muscles an exercise works: `data.js` → `MUSCLE_MAP`.
 - Colours: `styles.css` → `:root`.
 
 ## Data
 Stored in the browser's `localStorage` under keys starting with `sl3_`. Old GYMLOG keys (`gymlog_*`) are kept untouched after the one-time conversion. Data does not sync between devices. Use **Progress → Export backup** monthly. **Import backup** accepts Solo Leveling backups and old GYMLOG backups.
+
+## Credits
+- Body model: [react-muscle-highlighter](https://www.npmjs.com/package/react-muscle-highlighter), MIT licence. The full licence text is at the top of `vendor/body-model.js`.
+- Charts: [Chart.js](https://www.chartjs.org), MIT licence.

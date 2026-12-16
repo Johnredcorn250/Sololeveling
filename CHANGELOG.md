@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.0 — 2026-12-16
+### Hologram body map (new)
+- Anatomical front and back body model in a hologram style: scan beam, scan lines, green hex fill on trained muscles and a live readout of your top muscles.
+- 16 muscle groups instead of 7 body parts. Every exercise is mapped to the muscles it works: main muscles count 1 per set, helper muscles 0.5.
+- Three modes: This raid (fills in live as you log sets), Last 7 days (weekly sets, 10+ = target zone) and Recovery (red = trained 0–1 days ago, amber = 2 days, green = ready).
+- Tap any muscle to see its set count and the exercises that hit it.
+- A pulse runs across the muscles you just trained each time you log a set.
+- Shown at the top of Today and on the Recovery tab. Replaces the small body outline from 3.0.0.
+- New setting: Reduce motion (Profile and settings). The app also follows the phone's own reduce-motion setting.
+- Body model from react-muscle-highlighter (MIT licence), stored in the app so it works offline.
+
 ## 3.0.0 — 2026-12-16 (trial build)
 ### Renamed and redesigned
 - App renamed from GYMLOG to Solo Leveling.

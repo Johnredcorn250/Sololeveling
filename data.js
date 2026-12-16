@@ -137,3 +137,62 @@ const CHECKIN_FIELDS = [
   { key: 'soreness', label: 'Soreness / pain', unit: '/10',   type: 'number', min: 0, max: 10, step: 1 },
   { key: 'weight',   label: 'Body weight',    unit: 'kg',     type: 'number', min: 30, max: 250, step: 0.1, hint: 'Optional — 2-3 times a week' }
 ];
+
+/* ---------- Muscle map (hologram body) ----------
+   p = primary muscles (1 set counts as 1), s = helper muscles (counts as 0.5).
+   Muscle groups: chest, delts, reardelts, traps, lats, lowerback, biceps,
+   triceps, forearms, abs, obliques, quads, hamstrings, glutes, adductors, calves */
+const MUSCLE_MAP = {
+  bench:        { p: ['chest'], s: ['delts', 'triceps'] },
+  incline_db:   { p: ['chest'], s: ['delts', 'triceps'] },
+  chest_fly:    { p: ['chest'], s: ['delts'] },
+  dips:         { p: ['chest', 'triceps'], s: ['delts'] },
+  pushup:       { p: ['chest'], s: ['delts', 'triceps', 'abs'] },
+  latpd:        { p: ['lats'], s: ['biceps', 'reardelts', 'forearms'] },
+  pullup:       { p: ['lats'], s: ['biceps', 'reardelts', 'forearms'] },
+  cable_row:    { p: ['lats'], s: ['biceps', 'reardelts', 'traps'] },
+  bb_row:       { p: ['lats'], s: ['biceps', 'reardelts', 'lowerback'] },
+  deadlift:     { p: ['hamstrings', 'glutes', 'lowerback'], s: ['traps', 'forearms', 'quads', 'lats'] },
+  shrug:        { p: ['traps'], s: ['forearms'] },
+  mohp:         { p: ['delts'], s: ['triceps', 'traps'] },
+  db_ohp:       { p: ['delts'], s: ['triceps', 'traps'] },
+  lat_raise:    { p: ['delts'], s: ['traps'] },
+  rear_delt:    { p: ['reardelts'], s: ['traps', 'lats'] },
+  curl_bb:      { p: ['biceps'], s: ['forearms'] },
+  curl_db:      { p: ['biceps'], s: ['forearms'] },
+  hammer:       { p: ['biceps', 'forearms'], s: [] },
+  tri_push:     { p: ['triceps'], s: [] },
+  skull:        { p: ['triceps'], s: [] },
+  wrist_curl:   { p: ['forearms'], s: [] },
+  rev_wrist:    { p: ['forearms'], s: [] },
+  squat:        { p: ['quads', 'glutes'], s: ['adductors', 'hamstrings', 'lowerback'] },
+  leg_press:    { p: ['quads', 'glutes'], s: ['adductors', 'hamstrings'] },
+  rdl:          { p: ['hamstrings', 'glutes'], s: ['lowerback', 'forearms'] },
+  hamcurl:      { p: ['hamstrings'], s: ['calves'] },
+  leg_ext:      { p: ['quads'], s: [] },
+  calf:         { p: ['calves'], s: [] },
+  lunge:        { p: ['quads', 'glutes'], s: ['hamstrings', 'adductors'] },
+  cable_crunch: { p: ['abs'], s: ['obliques'] },
+  leg_raise:    { p: ['abs'], s: ['obliques', 'forearms'] }
+};
+/* Used for your own custom exercises, based on the body part you chose. */
+const PART_MUSCLES = {
+  Chest: { p: ['chest'], s: ['delts', 'triceps'] },
+  Back: { p: ['lats'], s: ['biceps', 'reardelts'] },
+  Shoulders: { p: ['delts'], s: [] },
+  Arms: { p: [], s: ['biceps', 'triceps'] },
+  Legs: { p: ['quads'], s: ['hamstrings', 'glutes'] },
+  Core: { p: ['abs'], s: ['obliques'] },
+  'Full Body': { p: [], s: ['quads', 'lats', 'chest'] }
+};
+const MUSCLE_NAMES = {
+  chest: 'Chest', delts: 'Front and side delts', reardelts: 'Rear delts', traps: 'Traps',
+  lats: 'Lats and upper back', lowerback: 'Lower back', biceps: 'Biceps', triceps: 'Triceps',
+  forearms: 'Forearms', abs: 'Abs', obliques: 'Obliques', quads: 'Quads', hamstrings: 'Hamstrings',
+  glutes: 'Glutes', adductors: 'Adductors', calves: 'Calves'
+};
+/* Which parts of the body model belong to which muscle group. */
+const MODEL_GROUPS = {
+  F: { chest: 'chest', obliques: 'obliques', abs: 'abs', biceps: 'biceps', triceps: 'triceps', trapezius: 'traps', deltoids: 'delts', adductors: 'adductors', quadriceps: 'quads', tibialis: 'calves', calves: 'calves', forearm: 'forearms' },
+  B: { trapezius: 'traps', deltoids: 'reardelts', 'upper-back': 'lats', triceps: 'triceps', 'lower-back': 'lowerback', forearm: 'forearms', gluteal: 'glutes', adductors: 'adductors', hamstring: 'hamstrings', calves: 'calves' }
+};

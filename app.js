@@ -4,7 +4,7 @@
    ===================================================================== */
 'use strict';
 
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const K = {
   profile: 'sl3_profile', sessions: 'sl3_sessions', current: 'sl3_current',
   checkins: 'sl3_checkins', bp: 'sl3_bp', goals: 'sl3_goals', customEx: 'sl3_custom_ex',
@@ -375,6 +375,150 @@ function render() {
   ({ today: renderToday, health: renderHealth, goals: renderGoals, progress: renderProgress, recovery: renderRecovery })[activeTab]();
 }
 
+
+/* ================= HOLOGRAM BODY MAP =================
+   Anatomical model: vendor/body-model.js (react-muscle-highlighter, MIT).
+   Modes: raid = sets this raid, week = sets in the last 7 days,
+   recovery = days since each muscle was last trained. */
+const BM = { mode: {}, sel: {}, inst: {}, pulse: null };
+const BM_LABEL = { raid: 'This raid', week: 'Last 7 days', recovery: 'Recovery' };
+const BM_COL = { raid: ['#0f5c3a', '#1fbf6a', '#39ff88'], week: ['#0a5a7a', '#0aa4d8', '#00d4ff'], recovery: { r: '#ff4d6d', a: '#ffc94d', g: '#2bd977' } };
+const BM_SHORT = { chest: 'CHEST', delts: 'DELTS', reardelts: 'REAR DELTS', traps: 'TRAPS', lats: 'LATS', lowerback: 'LOWER BACK', biceps: 'BICEPS', triceps: 'TRICEPS', forearms: 'FOREARMS', abs: 'ABS', obliques: 'OBLIQUES', quads: 'QUADS', hamstrings: 'HAMSTRINGS', glutes: 'GLUTES', adductors: 'ADDUCTORS', calves: 'CALVES' };
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function musclesFor(exId) { const ex = exById(exId); return ex.muscles || MUSCLE_MAP[exId] || PART_MUSCLES[ex.part] || { p: [], s: [] }; }
+function addEntryMuscles(acc, entry, names) {
+  const n = entry.sets.filter(s => s.r > 0).length;
+  if (!n) return;
+  const m = musclesFor(entry.exId);
+  m.p.forEach(g => { acc[g] = (acc[g] || 0) + n; if (names) (names[g] = names[g] || new Set()).add(exById(entry.exId).name); });
+  m.s.forEach(g => { acc[g] = (acc[g] || 0) + n * 0.5; if (names) (names[g] = names[g] || new Set()).add(exById(entry.exId).name); });
+}
+function muscleData(mode) {
+  const acc = {}, names = {};
+  if (mode === 'raid') { current.entries.forEach(e => addEntryMuscles(acc, e, names)); return { acc, names }; }
+  if (mode === 'week') {
+    const from = addDays(today(), -7);
+    sessions.filter(s => s.date > from).forEach(s => s.entries.forEach(e => addEntryMuscles(acc, e, names)));
+    if (current.date > from) current.entries.forEach(e => addEntryMuscles(acc, e, names));
+    return { acc, names };
+  }
+  const last = {};
+  const mark = (date, entry) => { if (!entry.sets.some(x => x.r > 0)) return; const m = musclesFor(entry.exId); [...m.p, ...m.s].forEach(g => { if (!last[g] || date > last[g]) last[g] = date; }); };
+  sessions.forEach(s => s.entries.forEach(e => mark(s.date, e)));
+  current.entries.forEach(e => mark(current.date, e));
+  Object.keys(last).forEach(g => { acc[g] = daysBetween(last[g], today()); });
+  return { acc, names, last };
+}
+function bmLevel(mode, v) {
+  if (mode === 'recovery') { if (v == null) return null; return v <= 1 ? 'r' : v <= 2 ? 'a' : 'g'; }
+  if (!v) return 0;
+  if (mode === 'raid') return v <= 2 ? 1 : v <= 5 ? 2 : 3;
+  return v <= 4 ? 1 : v <= 9 ? 2 : 3;
+}
+function bodyMapCard(key, modes, defMode) {
+  const mode = BM.mode[key] && modes.includes(BM.mode[key]) ? BM.mode[key] : defMode;
+  BM.mode[key] = mode;
+  const rk = computeRank();
+  return `<div class="card glow holo" data-bm="${key}">
+    ${modes.length > 1 ? `<div class="seg bm-modes">${modes.map(m => `<button data-act="bmMode" data-k="${key}" data-m="${m}" class="${m === mode ? 'on' : ''}">${BM_LABEL[m]}</button>`).join('')}</div>` : ''}
+    <svg class="bm-svg" viewBox="0 0 440 470" role="img" aria-label="Muscle map, front and back">
+      <defs><clipPath id="bmcF_${key}"></clipPath><clipPath id="bmcB_${key}"></clipPath></defs>
+      <text x="6" y="16" class="bm-t muted">BIOSCAN · HUNTER ${rk.rank.id}</text>
+      <text x="6" y="34" class="bm-t green" id="bmSync_${key}"></text>
+      <circle cx="398" cy="12" r="3.5" fill="#00d4ff" class="blink"/><text x="434" y="16" class="bm-t blue" text-anchor="end">LIVE</text>
+      <svg id="bmF_${key}" x="8" y="42" width="206" height="412" viewBox="0 0 724 1448"></svg>
+      <svg id="bmB_${key}" x="226" y="42" width="206" height="412" viewBox="724 0 724 1448"></svg>
+      <text x="111" y="466" class="bm-t muted" text-anchor="middle">FRONT</text>
+      <text x="329" y="466" class="bm-t muted" text-anchor="middle">BACK</text>
+      <g id="bmDots_${key}"></g>
+    </svg>
+    <div class="bm-hud" id="bmHud_${key}"></div>
+    <div class="bm-info" id="bmInfo_${key}"></div>
+    <div class="bm-leg" id="bmLeg_${key}"></div>
+  </div>`;
+}
+function mountBodyMap(key) {
+  if (typeof BODY_FRONT === 'undefined') return;
+  const parts = [];
+  const build = (view, list) => {
+    const svg = document.getElementById(`bm${view}_${key}`), clip = document.getElementById(`bmc${view}_${key}`);
+    if (!svg) return;
+    const g = document.createElementNS(SVGNS, 'g'); svg.appendChild(g);
+    list.forEach(p => {
+      const grp = MODEL_GROUPS[view][p.slug] || null;
+      [...(p.path.left || []), ...(p.path.right || []), ...(p.path.common || [])].forEach(d => {
+        const c = document.createElementNS(SVGNS, 'path'); c.setAttribute('d', d); clip.appendChild(c);
+        const base = document.createElementNS(SVGNS, 'path'); base.setAttribute('d', d); base.setAttribute('class', grp ? 'bm-part' : 'bm-neutral');
+        if (grp) { base.dataset.g = grp; base.dataset.k = key; }
+        g.appendChild(base);
+        const hex = document.createElementNS(SVGNS, 'path'); hex.setAttribute('d', d); hex.setAttribute('fill', 'url(#hxHex)'); hex.setAttribute('pointer-events', 'none'); hex.setAttribute('opacity', '0');
+        g.appendChild(hex);
+        parts.push({ view, grp, base, hex, svg });
+      });
+    });
+    const x0 = view === 'F' ? 0 : 724;
+    const ov = document.createElementNS(SVGNS, 'g'); ov.setAttribute('clip-path', `url(#bmc${view}_${key})`); ov.setAttribute('pointer-events', 'none');
+    ov.innerHTML = `<rect x="${x0}" y="0" width="724" height="1448" fill="url(#hxLines)"/><rect x="${x0}" y="0" width="724" height="120" fill="url(#hxScan)" class="scanbar"/>`;
+    svg.appendChild(ov);
+    const fx = document.createElementNS(SVGNS, 'g'); fx.setAttribute('pointer-events', 'none'); svg.appendChild(fx); svg._fx = fx;
+  };
+  build('F', BODY_FRONT); build('B', BODY_BACK);
+  BM.inst[key] = { parts };
+  paintBodyMap(key);
+  if (BM.pulse) {
+    const groups = BM.pulse; BM.pulse = null;
+    parts.filter(p => groups.includes(p.grp)).forEach(p => {
+      const r = document.createElementNS(SVGNS, 'path'); r.setAttribute('d', p.base.getAttribute('d')); r.setAttribute('class', 'bm-pulse');
+      p.svg._fx.appendChild(r); setTimeout(() => r.remove(), 1100);
+    });
+  }
+}
+function bmCentre(p) {
+  const b = p.base.getBBox(); const vbx = p.view === 'F' ? 0 : 724; const ox = p.view === 'F' ? 8 : 226; const sc = 206 / 724;
+  return { x: ox + (b.x + b.width / 2 - vbx) * sc, y: 42 + (b.y + b.height / 2) * sc };
+}
+function paintBodyMap(key) {
+  const inst = BM.inst[key]; if (!inst) return;
+  const mode = BM.mode[key], sel = BM.sel[key];
+  const { acc, names, last } = muscleData(mode);
+  inst.parts.forEach(p => {
+    const L = p.grp ? bmLevel(mode, acc[p.grp]) : 0;
+    let fill = '#00d4ff', fo = 0.05, hex = 0, glow = false;
+    if (L) { fill = mode === 'recovery' ? BM_COL.recovery[L] : BM_COL[mode][L - 1]; fo = mode === 'recovery' ? 0.45 : [0, 0.22, 0.38, 0.55][L]; hex = mode === 'recovery' ? 0 : [0, 0.45, 0.7, 1][L]; glow = L === 3 || L === 'r'; }
+    p.base.style.fill = fill; p.base.style.fillOpacity = fo; p.hex.setAttribute('opacity', hex);
+    if (glow) p.base.setAttribute('filter', 'url(#hxGlow)'); else p.base.removeAttribute('filter');
+    p.base.classList.toggle('sel', !!p.grp && p.grp === sel);
+  });
+  const groups = Object.keys(MUSCLE_NAMES);
+  const sync = document.getElementById('bmSync_' + key);
+  if (mode === 'recovery') sync.textContent = 'RECOVERY MAP · ' + groups.filter(g => acc[g] != null && acc[g] >= 3).length + ' READY';
+  else { const t = groups.filter(g => acc[g]); sync.textContent = `SYNC ${Math.round(t.length / groups.length * 100)}% · ${r1(t.reduce((a, g) => a + acc[g], 0))} SETS`; }
+  // Readout: top muscles with a dot on the figure
+  const dots = document.getElementById('bmDots_' + key); dots.innerHTML = '';
+  const hud = document.getElementById('bmHud_' + key);
+  if (mode === 'recovery') {
+    const fresh = groups.filter(g => acc[g] != null && acc[g] <= 1);
+    hud.innerHTML = fresh.length ? fresh.map(g => `<span class="bm-chip red">${BM_SHORT[g]} · REST</span>`).join('') : '<span class="bm-chip">ALL MUSCLES RECOVERING OR READY</span>';
+  } else {
+    const top = groups.filter(g => acc[g]).sort((a, b) => acc[b] - acc[a]).slice(0, 4);
+    top.forEach(g => { const p = inst.parts.find(x => x.grp === g); if (!p) return; const c = bmCentre(p); dots.innerHTML += `<circle cx="${c.x}" cy="${c.y}" r="3.2" fill="#39ff88" class="blink"/>`; });
+    hud.innerHTML = top.length ? top.map(g => `<span class="bm-chip">${BM_SHORT[g]} · ${r1(acc[g])} SETS</span>`).join('') : `<span class="bm-chip">${mode === 'raid' ? 'LOG A SET TO START THE SCAN' : 'NO SETS IN THE LAST 7 DAYS'}</span>`;
+  }
+  const items = mode === 'raid' ? [[BM_COL.raid[0], '1–2 sets'], [BM_COL.raid[1], '3–5 sets'], [BM_COL.raid[2], '6+ sets']]
+    : mode === 'week' ? [[BM_COL.week[0], '1–4 sets'], [BM_COL.week[1], '5–9 sets'], [BM_COL.week[2], '10+ sets (target)']]
+    : [[BM_COL.recovery.r, 'Trained 0–1 days ago'], [BM_COL.recovery.a, '2 days, recovering'], [BM_COL.recovery.g, 'Ready (3+ days)']];
+  document.getElementById('bmLeg_' + key).innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
+  const info = document.getElementById('bmInfo_' + key);
+  if (!sel) { info.textContent = mode === 'recovery' ? 'Tap a muscle to see when it was last trained.' : 'Tap a muscle to see its sets and exercises.'; return; }
+  const v = acc[sel];
+  let t;
+  if (mode === 'recovery') t = v == null ? 'Not trained yet' : v === 0 ? 'Trained today — let it recover' : v === 1 ? 'Trained yesterday — let it recover' : v === 2 ? 'Trained 2 days ago — recovering' : `Last trained ${v} days ago — ready`;
+  else t = `${r1(v || 0)} sets ${mode === 'raid' ? 'this raid' : 'in the last 7 days'}`;
+  const exList = names[sel] ? [...names[sel]] : allExercises().filter(e => (musclesFor(e.id).p || []).includes(sel)).slice(0, 3).map(e => e.name);
+  info.innerHTML = `<span class="blue-t">${esc(MUSCLE_NAMES[sel])}</span> · ${esc(t)}<br><span class="muted-t">${esc(exList.join(' · '))}</span>`;
+}
+
 /* ================= TODAY ================= */
 function currentElapsed() { return current.elapsed + (current.running ? Date.now() - current.timerStart : 0); }
 function tickTimer() { const el = $('#timer'); if (el) el.textContent = fmtDur(currentElapsed()); }
@@ -396,10 +540,11 @@ function renderToday() {
   const activeEntry = active ? current.entries.find(e => e.exId === active.id) : null;
   const sug = active ? suggest(active.id) : null;
   const [lo, hi] = active ? rangeFor(active.id) : [8, 12];
-  const zones = [...new Set(current.entries.map(e => exById(e.exId).part))];
   const backdated = current.date !== d;
 
   v.innerHTML = `
+  ${bodyMapCard('today', ['raid', 'week', 'recovery'], current.entries.length ? 'raid' : 'week')}
+
   <div class="card ${checkins[d] ? 'green' : 'glow'}">
     <div class="card-title">Daily check-in <span class="sub">${fmtDate(d)}</span></div>
     ${checkinSummaryHTML(d)}
@@ -446,11 +591,10 @@ function renderToday() {
   ${current.entries.length ? `
   <div class="card">
     <div class="card-title">Logged this raid <span class="sub">${current.entries.reduce((a, e) => a + e.sets.length, 0)} sets</span></div>
-    <div style="display:flex;gap:14px;align-items:flex-start">
-      <div style="flex:1">${current.entries.map(e => { const ex = exById(e.exId); return `
+    <div>
+      <div>${current.entries.map(e => { const ex = exById(e.exId); return `
         <div class="list-item"><div class="li-head"><button class="link" data-act="openEx" data-ex="${e.exId}" style="padding:0;font-size:15px;color:var(--text);font-weight:600">${esc(ex.name)}</button>${e.effort ? `<span class="tag ${e.effort === 'easy' ? 'g' : e.effort === 'hard' ? 'r' : ''}">${e.effort}</span>` : ''}</div>
         <div class="li-sub">${e.sets.map(s => `${ex.bw ? (s.w ? '+' + r1(s.w) : 'BW') : r1(s.w)}×${s.r}`).join(' · ')}</div></div>`; }).join('')}</div>
-      <div class="body-map" id="bodyMap">${BODY_SVG_M}</div>
     </div>
     <div class="row" style="margin-top:12px">
       <button class="danger" data-act="discard">Discard</button>
@@ -458,7 +602,7 @@ function renderToday() {
     </div>
   </div>` : ''}
   `;
-  $$('#bodyMap .muscle[data-zone]').forEach(m => m.classList.toggle('active', zones.includes(m.dataset.zone) || zones.includes('Full Body')));
+  mountBodyMap('today');
   ensureTicking();
 }
 
@@ -747,10 +891,11 @@ function renderRecovery() {
   const zones = [...new Set(src.map(e => exById(e.exId).part))];
   let list = zones.length ? STRETCH_LIBRARY.filter(s => s.targets.some(t => zones.includes(t))) : STRETCH_LIBRARY.filter(s => s.targets.includes('Full Body'));
   list = list.sort((a, b) => b.targets.filter(t => zones.includes(t)).length - a.targets.filter(t => zones.includes(t)).length).slice(0, 8);
-  v.innerHTML = `<div class="card glow"><div class="card-title">Recovery plan</div>
+  v.innerHTML = `${bodyMapCard('rec', ['recovery', 'week'], 'recovery')}<div class="card glow"><div class="card-title">Recovery plan</div>
     <p class="note">${zones.length ? `Targeting ${zones.join(', ')} from ${label}.` : 'Full-body routine. Log a session to get stretches for the muscles you trained.'}</p>
     ${list.map(s => `<div class="stretch"><div class="stretch-ill">${s.illustration}</div><div><div style="font-weight:600">${esc(s.name)} <span class="tag">${esc(s.duration)}</span></div><div class="note">${esc(s.instructions || '')}</div></div></div>`).join('')}
   </div>`;
+  mountBodyMap('rec');
 }
 
 /* ================= SHEETS ================= */
@@ -816,6 +961,8 @@ function pushSet(set) {
   let entry = current.entries.find(e => e.exId === current.activeExId);
   if (!entry) { entry = { exId: current.activeExId, name: exById(current.activeExId).name, sets: [], effort: null }; current.entries.push(entry); }
   entry.sets.push(set);
+  BM.pulse = musclesFor(current.activeExId).p;
+  if (BM.mode.today !== 'raid') BM.mode.today = 'raid';
   if (!current.running && current.elapsed === 0) startTimer();
   save(K.current, current);
   toast(`Set ${entry.sets.length} logged`);
@@ -907,6 +1054,7 @@ function profileSheet() {
     <label class="f">Sex (sets strength standards)</label><select id="pSex"><option value="male" ${profile.sex !== 'female' ? 'selected' : ''}>Male</option><option value="female" ${profile.sex === 'female' ? 'selected' : ''}>Female</option></select>
     <div class="grid2"><div><label class="f">Height (cm)</label><input id="pHeight" type="number" value="${profile.height ?? ''}"></div><div><label class="f">Age</label><input id="pAge" type="number" value="${profile.age ?? ''}"></div></div>
     <label class="f">Baseline body weight (kg) — used until you log weight in a check-in</label><input id="pWeight" type="number" step="0.1" value="${profile.weight ?? ''}">
+    <label class="f"><input type="checkbox" id="pStill" style="width:auto" ${profile.reduceMotion ? 'checked' : ''}> Reduce motion (stops the scan beam and glow pulses, saves battery)</label>
     <label class="f">Fresh-start date — rank and level count from here</label><input id="pStart" type="date" value="${profile.startDate}" max="${today()}">
     <div id="pErr" class="err"></div>
     <div class="row" style="margin-top:14px"><button data-act="close">Cancel</button><button class="primary" data-act="profileSave">Save</button></div>`);
@@ -979,6 +1127,7 @@ function applyImport() {
 /* ================= EVENTS ================= */
 const ACT = {
   close: closeSheet,
+  bmMode: el => { BM.mode[el.dataset.k] = el.dataset.m; $$('button', el.parentElement).forEach(b => b.classList.toggle('on', b === el)); paintBodyMap(el.dataset.k); },
   checkin: el => checkinSheet(el.dataset.date),
   checkinPick: () => { const d = $('#ciDate').value; if (d && d <= today()) checkinSheet(d); },
   scale: el => { const wasOn = el.classList.contains('on'); $$('button', el.parentElement).forEach(b => b.classList.remove('on')); if (!wasOn) el.classList.add('on'); },
@@ -1072,6 +1221,7 @@ const ACT = {
     if (w != null && !(w >= 30 && w <= 250)) { $('#pErr').textContent = 'Body weight must be 30–250 kg.'; return; }
     profile.sex = $('#pSex').value; profile.height = Number($('#pHeight').value) || null; profile.age = Number($('#pAge').value) || null; profile.weight = w;
     const st = $('#pStart').value; if (st && st <= today()) profile.startDate = st;
+    profile.reduceMotion = $('#pStill').checked; document.body.classList.toggle('still', !!profile.reduceMotion);
     save(K.profile, profile); closeSheet(); toast('Profile saved'); render();
   }
 };
@@ -1095,6 +1245,8 @@ function showTab() {
 document.addEventListener('click', e => {
   const tab = e.target.closest('nav.tabs button');
   if (tab) { activeTab = tab.dataset.tab; showTab(); return; }
+  const part = e.target.closest('.bm-part');
+  if (part) { const k = part.dataset.k; BM.sel[k] = BM.sel[k] === part.dataset.g ? null : part.dataset.g; paintBodyMap(k); return; }
   const el = e.target.closest('[data-act]');
   if (el && ACT[el.dataset.act]) { e.preventDefault(); ACT[el.dataset.act](el, e); }
 });
@@ -1121,6 +1273,7 @@ function init(forceMigrate) {
   }
 }
 init(false);
+document.body.classList.toggle('still', !!profile.reduceMotion);
 showTab();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
